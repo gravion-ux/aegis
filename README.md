@@ -1,6 +1,10 @@
 # Project AEGIS — Core
 
 [![CI](https://github.com/gravion-ux/aegis/actions/workflows/ci.yml/badge.svg)](https://github.com/gravion-ux/aegis/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/gravion-ux/aegis/actions/workflows/codeql.yml/badge.svg)](https://github.com/gravion-ux/aegis/actions/workflows/codeql.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Node](https://img.shields.io/badge/node-18%2B-blue.svg)](https://nodejs.org/)
+[![Dependencies](https://img.shields.io/badge/runtime%20dependencies-none-brightgreen.svg)](#quick-start)
 
 ![Demo](docs/demo.png)
 
@@ -228,3 +232,42 @@ actually prove, and which defects were found and fixed.
 ## License
 
 MIT — see [`LICENSE`](./LICENSE).
+
+## Case study
+
+**Problem.** Multi-agent systems fail in production not because the
+model is weak, but because capabilities are undeclared, permissions are
+implicit, and a bad action cannot be audited or rolled back.
+
+**Design decisions.**
+
+- **Declared capabilities.** Every tool an agent can reach is declared
+  up front with a scope; anything undeclared is unreachable by
+  construction, not by prompt discipline.
+- **Scoped, limited, audited, recoverable.** Each action runs inside
+  its declared scope and limits, writes an audit record, and can be
+  recovered from — safety is a property of the runtime, not of the
+  model's mood.
+- **Zero runtime dependencies.** Node.js 18+ standard library only, so
+  the core is auditable end to end and installs with one command.
+- **Honest status labelling.** Phases are marked complete only when
+  their test suites pass; the HTTP provider is proven against a local
+  mock server and the README says plainly that it has not been pointed
+  at a paid model.
+
+**Threat model and scope.** AEGIS assumes agents and their inputs are
+untrusted. Capability declarations, scope enforcement, and audit
+records bound the blast radius of a compromised or confused agent.
+
+**Test strategy.** 315 automated tests run on Node 18, 20, and 22 in
+CI, plus a Phase 1 compatibility suite and CodeQL analysis on every
+push.
+
+**Measured outcomes.** Full suite green across three Node versions;
+`examples/chief-demo.js` runs the core end to end locally with no keys.
+
+**One-command setup.**
+
+```bash
+npm test && node examples/chief-demo.js
+```
