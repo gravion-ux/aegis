@@ -5,7 +5,8 @@
  *
  * SECURITY.md states: "Tools are default-deny. An unregistered tool cannot run."
  * These tests pin that boundary across empty registries, the default registry,
- * explicit task allowlists, and prototype-property tool names.
+ * explicit task allowlists, prototype-property and non-string tool names, and
+ * confirm a registered allowlisted tool still executes normally.
  */
 
 const test = require('node:test');
@@ -26,9 +27,29 @@ function tmpAuditSink() {
   return { events, audit: { append: (e) => events.push(e) } };
 }
 
+test('default-deny: registered allowlisted tool succeeds on the default registry', async () => {
+  const registry = buildDefaultRegistry();
+  const sink = tmpAuditSink();
+
+  assert.ok(registry.get('echo'), 'expected echo tool to be registered in default registry');
+
+  const result = await registry.run('echo', { ping: 'ok' }, {
+    allowedTools: ['echo'],
+    audit: sink.audit,
+  });
+
+  assert.deepEqual(result, { ping: 'ok' });
+  assert.equal(sink.events.some((ev) => ev.kind === 'tool.deny'), false);
+  assert.equal(sink.events.some((ev) => ev.kind === 'tool.call.start' && ev.name === 'echo'), true);
+  assert.equal(sink.events.some((ev) => ev.kind === 'tool.call.end' && ev.name === 'echo'), true);
+});
+
 test('default-deny: empty registry refuses an unregistered tool even when allowlisted', async () => {
   const registry = new ToolRegistry();
   const sink = tmpAuditSink();
+
+  assert.equal(registry.get('unregistered.tool'), null);
+  assert.deepEqual(registry.list(), []);
 
   await assert.rejects(
     () => registry.run('unregistered.tool', { cmd: 'id' }, {
@@ -39,21 +60,24 @@ test('default-deny: empty registry refuses an unregistered tool even when allowl
     (err) => err instanceof ToolNotFoundError && err.code === 'TOOL_NOT_FOUND',
   );
 
-  assert.equal(registry.get('unregistered.tool'), null);
-  assert.deepEqual(registry.list(), []);
   assert.equal(sink.events.length, 1);
-  assert.deepEqual(sink.events[0], {
-    kind: 'tool.deny',
-    name: 'unregistered.tool',
-    reason: 'not_registered',
-  });
+  assert.equal(sink.events[0].kind, 'tool.deny');
+  assert.equal(sink.events[0].name, 'unregistered.tool');
+  assert.equal(sink.events[0].reason, 'not_registered');
 });
 
 test('default-deny: default registry refuses unregistered tools regardless of allowlist or risk ceiling', async () => {
   const registry = buildDefaultRegistry();
   const sink = tmpAuditSink();
+  const unregisteredNames = [
+    'shell.exec',
+    'fs.write',
+    'http.external',
+    'aegis.test.never_registered',
+  ];
 
-  for (const name of ['shell.exec', 'fs.write', 'http.external', 'unknown.tool']) {
+  for (const name of unregisteredNames) {
+    assert.equal(registry.get(name), null, `expected "${name}" to be unregistered`);
     await assert.rejects(
       () => registry.run(name, {}, {
         allowedTools: [name, 'echo'],
@@ -64,18 +88,20 @@ test('default-deny: default registry refuses unregistered tools regardless of al
     );
   }
 
-  assert.equal(sink.events.length, 4);
-  for (const ev of sink.events) {
-    assert.equal(ev.kind, 'tool.deny');
-    assert.equal(ev.reason, 'not_registered');
+  assert.equal(sink.events.length, unregisteredNames.length);
+  for (let i = 0; i < unregisteredNames.length; i += 1) {
+    assert.equal(sink.events[i].kind, 'tool.deny');
+    assert.equal(sink.events[i].name, unregisteredNames[i]);
+    assert.equal(sink.events[i].reason, 'not_registered');
   }
 });
 
-test('default-deny: prototype-like and empty tool names are refused as unregistered', async () => {
+test('default-deny: prototype-like, empty, and non-string tool names are refused and audited', async () => {
   const registry = buildDefaultRegistry();
-  const badNames = ['__proto__', 'constructor', 'toString', 'hasOwnProperty', '', undefined];
+  const badNames = ['__proto__', 'constructor', 'toString', 'hasOwnProperty', '', undefined, null, 42];
 
   for (const name of badNames) {
+    assert.equal(registry.get(name), null);
     const sink = tmpAuditSink();
     await assert.rejects(
       () => registry.run(name, {}, {
@@ -86,6 +112,7 @@ test('default-deny: prototype-like and empty tool names are refused as unregiste
     );
     assert.equal(sink.events.length, 1);
     assert.equal(sink.events[0].kind, 'tool.deny');
+    assert.equal(sink.events[0].name, name);
     assert.equal(sink.events[0].reason, 'not_registered');
   }
 });
@@ -96,6 +123,8 @@ test('default-deny: refusal of an unregistered tool is recorded in the HMAC-chai
   const audit = new Audit(logPath, { key: 'test-audit-key' });
   try {
     const registry = buildDefaultRegistry();
+    assert.equal(registry.get('missing.tool'), null);
+
     await assert.rejects(
       () => registry.run('missing.tool', {}, { allowedTools: ['missing.tool'], audit }),
       (err) => err instanceof ToolNotFoundError && err.code === 'TOOL_NOT_FOUND',
@@ -105,11 +134,9 @@ test('default-deny: refusal of an unregistered tool is recorded in the HMAC-chai
     assert.equal(verification.ok, true);
     const records = audit.read();
     assert.equal(records.length, 1);
-    assert.deepEqual(records[0].event, {
-      kind: 'tool.deny',
-      name: 'missing.tool',
-      reason: 'not_registered',
-    });
+    assert.equal(records[0].event.kind, 'tool.deny');
+    assert.equal(records[0].event.name, 'missing.tool');
+    assert.equal(records[0].event.reason, 'not_registered');
   } finally {
     audit.close();
     fs.rmSync(dir, { recursive: true, force: true });
