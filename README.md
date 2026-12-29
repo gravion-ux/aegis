@@ -18,7 +18,7 @@ declared, scoped, limited, audited, and recoverable.
 This repository is the working core. It runs on Node.js 18+ with **zero
 runtime dependencies**.
 
-> **Status: Experimental.** Phase 0–3 complete. **315 automated tests**, and CI runs
+> **Status: Experimental.** Phase 0–3 complete. **316 automated tests**, and CI runs
 > the suite on Node 18, 20 and 22. The HTTP provider is proven against a
 > local mock server; it has **not** been pointed at a paid model, because no
 > credential is available in this environment. See
@@ -86,7 +86,7 @@ manifest under it.
 ## Quick start
 
 ```bash
-# run the full suite (315 tests)
+# run the full suite (316 tests)
 npm test
 
 # explore the CLI
@@ -180,7 +180,7 @@ These are design constraints, not aspirations. Each one has a test.
 ## Tests
 
 ```bash
-npm test              # 315 tests, the full suite
+npm test              # 316 tests, the full suite
 npm run test:phase1   # the Phase 1 compatibility suite
 npm run scan:secrets  # credential-shaped string scan
 ```
@@ -259,7 +259,7 @@ implicit, and a bad action cannot be audited or rolled back.
 untrusted. Capability declarations, scope enforcement, and audit
 records bound the blast radius of a compromised or confused agent.
 
-**Test strategy.** 315 automated tests run on Node 18, 20, and 22 in
+**Test strategy.** 316 automated tests run on Node 18, 20, and 22 in
 CI, plus a Phase 1 compatibility suite and CodeQL analysis on every
 push.
 

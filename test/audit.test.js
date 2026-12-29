@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { Audit } = require('../aegis/audit');
+const { ToolRegistry, safeEcho } = require('../aegis/tools/registry');
 
 function tmpFile() {
   return path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-audit-')), 'audit.log');
@@ -26,6 +27,34 @@ test('audit: append + read', () => {
   assert.equal(recs[1].prev, recs[0].hash);
   assert.equal(recs[1].event.kind, 'task.run.start');
   a2.close();
+});
+
+test('audit: tool input summaries redact secrets nested in objects and arrays', async () => {
+  const fp = tmpFile();
+  const audit = new Audit(fp);
+  try {
+    const registry = new ToolRegistry();
+    registry.register(safeEcho);
+    const input = {
+      headers: { authorization: 'Bearer fixture-header' },
+      rows: ['public', { options: ['api_key=fixture-row', 42] }],
+    };
+    const original = structuredClone(input);
+    const result = await registry.run('echo', input, { allowedTools: ['echo'], audit });
+    assert.deepEqual(result, original, 'the tool should receive the original input');
+
+    // Check the whole log as well as the summary, so a second raw field cannot go unnoticed.
+    assert.doesNotMatch(fs.readFileSync(fp, 'utf-8'), /fixture-header|fixture-row/);
+    const start = audit.read().find(({ event }) => event.kind === 'tool.call.start');
+    assert.ok(start, 'missing tool.call.start');
+    assert.deepEqual(JSON.parse(start.event.inputSummary), {
+      headers: { authorization: 'Bearer [REDACTED]' },
+      rows: ['public', { options: ['api_key: [REDACTED]', 42] }],
+    });
+  } finally {
+    audit.close();
+    fs.rmSync(path.dirname(fp), { recursive: true, force: true });
+  }
 });
 
 test('audit: tampered file is detected on read (chains differ)', () => {
